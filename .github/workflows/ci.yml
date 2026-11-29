@@ -35,13 +35,13 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-      - name: Install minimap2 (and system parasail library on Linux arm64 for stock Liftoff comparison)
+      - name: Install minimap2 (and cmake on Linux arm64 to build libparasail 2.6.2 for stock Liftoff comparison)
         shell: bash
         run: |
           if [[ "${RUNNER_OS}" == "Linux" ]]; then
             sudo apt-get update
             if [[ "${{ matrix.label }}" == "linux-arm64" ]]; then
-              sudo apt-get install -y minimap2 libparasail-dev
+              sudo apt-get install -y minimap2 cmake
             else
               sudo apt-get install -y minimap2
             fi
@@ -92,19 +92,18 @@ jobs:
           else
             PARASAIL_SKIP_BUILD=1 uv pip install --python .venv-ci/bin/python \
               numpy biopython gffutils networkx pysam pyfaidx interlap ujson parasail==1.3.4 pytest
+            curl -sL https://github.com/jeffdaily/parasail/archive/refs/tags/v2.6.2.tar.gz -o /tmp/parasail-2.6.2.tar.gz
+            tar -xzf /tmp/parasail-2.6.2.tar.gz -C /tmp
+            cmake -S /tmp/parasail-2.6.2 -B /tmp/parasail-build \
+              -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_SHARED_LIBS=ON -DPARASAIL_BUILD_TESTS=OFF
+            cmake --build /tmp/parasail-build --target parasail -j 4
             if [[ "${{ matrix.label }}" == "linux-arm64" ]]; then
-              SYS_PARASAIL=$(find /usr/lib -name "libparasail.so*" | head -n 1)
-              cp -L "${SYS_PARASAIL}" .venv-ci/lib/python3.12/site-packages/parasail/libparasail.so
+              cp /tmp/parasail-build/libparasail.so .venv-ci/lib/python3.12/site-packages/parasail/libparasail.so
             else
-              curl -sL https://github.com/jeffdaily/parasail/archive/refs/tags/v2.6.2.tar.gz -o /tmp/parasail-2.6.2.tar.gz
-              tar -xzf /tmp/parasail-2.6.2.tar.gz -C /tmp
-              cmake -S /tmp/parasail-2.6.2 -B /tmp/parasail-build \
-                -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release \
-                -DBUILD_SHARED_LIBS=ON -DPARASAIL_BUILD_TESTS=OFF
-              cmake --build /tmp/parasail-build --target parasail -j 4
               cp /tmp/parasail-build/libparasail.dylib .venv-ci/lib/python3.12/site-packages/parasail/libparasail.dylib
-              rm -rf /tmp/parasail-2.6.2 /tmp/parasail-build /tmp/parasail-2.6.2.tar.gz
             fi
+            rm -rf /tmp/parasail-2.6.2 /tmp/parasail-build /tmp/parasail-2.6.2.tar.gz
           fi
           TMP_UP=$(mktemp -d)
           git archive 35a4e5536414c4ac3b49873f427388d54bc24fd7 | tar -x -C "${TMP_UP}"
