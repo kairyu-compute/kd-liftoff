@@ -1,0 +1,10 @@
+include LICENSE
+include LICENSE.md
+include THIRD_PARTY_NOTICES.md
+include CITATION.cff
+include README.md
+include Cargo.toml
+include Cargo.lock
+recursive-include crates/dingolift-core Cargo.toml *.rs
+recursive-include dingolift *.py
+recursive-include tests *.py

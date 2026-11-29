@@ -1,0 +1,23 @@
+[package]
+name = "dingolift-core"
+version = "0.1.0-rc.1"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "In-memory GFF3/GTF feature store, CIGAR projection, alignment graph liftover, and ORF/polish core for DingoLift"
+publish = false
+
+[lib]
+name = "_rust_core"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+extension-module = ["dep:pyo3", "pyo3/extension-module"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py311"], optional = true }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+memchr = "2.7"
+memmap2 = "0.9"
+rayon = "1.12"
+rustc-hash = "2.1"

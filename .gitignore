@@ -1,2 +1,27 @@
-Liftoff.egg-info/
+# Python artifacts
 __pycache__/
+*.py[cod]
+*.so
+*.dylib
+*.dll
+*.pyd
+build/
+dist/
+dist-matrix/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.hypothesis/
+.venv*
+venv/
+
+# Rust build artifacts
+target/
+
+# Temporary liftover outputs
+intermediate_files/
+unmapped_features.txt
+*_db
+*.mmi
+*.fai
+.DS_Store

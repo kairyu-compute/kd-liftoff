@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use DingoLift, please cite both the original Liftoff publication and this repository."
+title: "DingoLift: Rust-accelerated Liftoff 1.6.3 flavor for eukaryotic gene annotation transfer"
+version: "0.1.0rc1"
+license: "GPL-3.0-only"
+repository-code: "https://github.com/kairyu-compute/dingolift"
+authors:
+  - family-names: "Shumate"
+    given-names: "Alaina"
+  - family-names: "Salzberg"
+    given-names: "Steven L."
+  - name: "Kairyu Compute contributors"
+references:
+  - type: article
+    title: "Liftoff: accurate mapping of gene annotations"
+    authors:
+      - family-names: "Shumate"
+        given-names: "Alaina"
+      - family-names: "Salzberg"
+        given-names: "Steven L."
+    journal: "Bioinformatics"
+    volume: 37
+    issue: 12
+    start: 1639
+    end: 1643
+    year: 2021
+    doi: "10.1093/bioinformatics/btaa1016"

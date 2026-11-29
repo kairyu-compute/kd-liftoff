@@ -1,0 +1,135 @@
+name: Three-Platform Wheel Build, Coexistence, and Gene-Structure Parity CI
+
+on:
+  push:
+    branches: ["main", "release/*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheel-and-parity-matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            label: macos-arm64
+          - os: ubuntu-24.04-arm
+            label: linux-arm64
+          - os: ubuntu-24.04
+            label: linux-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Install minimap2 (and system parasail library on Linux arm64 for stock Liftoff comparison)
+        shell: bash
+        run: |
+          if [[ "${RUNNER_OS}" == "Linux" ]]; then
+            sudo apt-get update
+            if [[ "${{ matrix.label }}" == "linux-arm64" ]]; then
+              sudo apt-get install -y minimap2 libparasail-dev
+            else
+              sudo apt-get install -y minimap2
+            fi
+          else
+            brew install minimap2
+          fi
+          minimap2 --version
+
+      - name: Run Rust unit tests
+        run: cargo test --workspace
+
+      - name: Build Python 3.12 sdist and wheel plus 3.11 and 3.13 wheels
+        run: |
+          uv build --python 3.12 --out-dir dist
+          uv build --python 3.11 --wheel --out-dir dist-matrix
+          uv build --python 3.13 --wheel --out-dir dist-matrix
+          rm -rf build dingolift.egg-info
+          ls -lh dist dist-matrix
+
+      - name: Verify Python 3.11 and 3.13 zero-dependency wheel imports and license notices
+        shell: bash
+        run: |
+          python3 -c '
+          import glob, zipfile
+          for whl in sorted(glob.glob("dist/*.whl") + glob.glob("dist-matrix/*.whl")):
+              with zipfile.ZipFile(whl) as zf:
+                  names = zf.namelist()
+              assert any(n.endswith("licenses/LICENSE") for n in names), f"Missing LICENSE in {whl}"
+              assert any(n.endswith("licenses/THIRD_PARTY_NOTICES.md") for n in names), f"Missing THIRD_PARTY_NOTICES.md in {whl}"
+              assert not any(n.startswith("liftoff/") for n in names), f"Unexpected liftoff/ path in {whl}"
+          print("All wheels verified clean with bundled GPL-3.0 LICENSE and THIRD_PARTY_NOTICES.md")
+          '
+          for pyver in 3.11 3.13; do
+            uv venv --python "${pyver}" ".venv-check-${pyver}"
+            uv pip install --python ".venv-check-${pyver}/bin/python" dist-matrix/dingolift-0.1.0rc1-cp${pyver/./}-*.whl
+            (cd .. && "${OLDPWD}/.venv-check-${pyver}/bin/python" -c "import dingolift, dingolift._rust_core; info = dingolift.backend_info(); assert info['active'] == 'rust' and info['libhts_linked'] is False; print('ok', '${pyver}', info)")
+            "${OLDPWD:-$PWD}/.venv-check-${pyver}/bin/dingolift" --version
+            rm -rf ".venv-check-${pyver}"
+          done
+
+      - name: Install DingoLift 0.1.0rc1 side-by-side with stock Liftoff 1.6.3 on Python 3.12
+        shell: bash
+        run: |
+          uv venv --python 3.12 .venv-ci
+          if [[ "${{ matrix.label }}" == "linux-x86_64" ]]; then
+            uv pip install --python .venv-ci/bin/python \
+              numpy biopython gffutils networkx pysam pyfaidx interlap ujson parasail==1.3.4 pytest
+          else
+            PARASAIL_SKIP_BUILD=1 uv pip install --python .venv-ci/bin/python \
+              numpy biopython gffutils networkx pysam pyfaidx interlap ujson parasail==1.3.4 pytest
+            if [[ "${{ matrix.label }}" == "linux-arm64" ]]; then
+              SYS_PARASAIL=$(find /usr/lib -name "libparasail.so*" | head -n 1)
+              cp -L "${SYS_PARASAIL}" .venv-ci/lib/python3.12/site-packages/parasail/libparasail.so
+            else
+              curl -sL https://github.com/jeffdaily/parasail/archive/refs/tags/v2.6.2.tar.gz -o /tmp/parasail-2.6.2.tar.gz
+              tar -xzf /tmp/parasail-2.6.2.tar.gz -C /tmp
+              cmake -S /tmp/parasail-2.6.2 -B /tmp/parasail-build \
+                -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release \
+                -DBUILD_SHARED_LIBS=ON -DPARASAIL_BUILD_TESTS=OFF
+              cmake --build /tmp/parasail-build --target parasail -j 4
+              cp /tmp/parasail-build/libparasail.dylib .venv-ci/lib/python3.12/site-packages/parasail/libparasail.dylib
+              rm -rf /tmp/parasail-2.6.2 /tmp/parasail-build /tmp/parasail-2.6.2.tar.gz
+            fi
+          fi
+          TMP_UP=$(mktemp -d)
+          git archive 35a4e5536414c4ac3b49873f427388d54bc24fd7 | tar -x -C "${TMP_UP}"
+          uv pip install --python .venv-ci/bin/python --no-deps "${TMP_UP}"
+          rm -rf "${TMP_UP}"
+          uv pip install --python .venv-ci/bin/python dist/dingolift-0.1.0rc1-cp312-*.whl
+          .venv-ci/bin/dingolift --version
+          .venv-ci/bin/liftoff -V
+
+      - name: Run full unit and coexistence test suite
+        run: |
+          .venv-ci/bin/pytest -v --rootdir=. --import-mode=importlib tests/
+
+      - name: Run gene-structure parity suite against stock Liftoff 1.6.3 (Rust default)
+        run: |
+          .venv-ci/bin/python tests/ci_dingolift_parity.py \
+            --dingolift-cli .venv-ci/bin/dingolift \
+            --liftoff-cli .venv-ci/bin/liftoff \
+            --threads 4
+
+      - name: Run gene-structure parity suite under DINGOLIFT_FORCE_PYTHON=1 fallback
+        env:
+          DINGOLIFT_FORCE_PYTHON: "1"
+        run: |
+          .venv-ci/bin/python tests/ci_dingolift_parity.py \
+            --dingolift-cli .venv-ci/bin/dingolift \
+            --liftoff-cli .venv-ci/bin/liftoff \
+            --threads 4
